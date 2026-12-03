@@ -1,3 +1,4 @@
+import ctypes
 import tkinter as tk
 from tkinter import filedialog
 from pathlib import Path
@@ -47,8 +48,25 @@ class DesktopImageWidget:
         # 우클릭 메뉴 구성
         self._build_context_menu()
 
-        # 이미지 로드
+        # 이미지 로드 및 바탕화면 레이어 고정 (Win + D 최소화 방지)
         self.load_image(self.config.get("image_path", ""))
+        self._pin_to_desktop()
+
+    def _pin_to_desktop(self):
+        """위젯 창을 윈도우 바탕화면(Progman)에 연결해 Win + D에도 최소화되지 않게 합니다."""
+        self.root.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(self.root.winfo_id()) or self.root.winfo_id()
+        progman = ctypes.windll.user32.FindWindowW("Progman", None)
+        if progman:
+            set_window_long = getattr(
+                ctypes.windll.user32,
+                "SetWindowLongPtrW",
+                ctypes.windll.user32.SetWindowLongW,
+            )
+            set_window_long.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+            set_window_long.restype = ctypes.c_void_p
+            # GWLP_HWNDPARENT(-8): 소유자를 바탕화면 창으로 지정
+            set_window_long(hwnd, -8, progman)
 
     def _build_context_menu(self):
         self.menu = tk.Menu(self.root, tearoff=0)
@@ -72,7 +90,6 @@ class DesktopImageWidget:
         new_h = max(10, int(pil_img.height * scale))
         resized = pil_img.convert("RGBA").resize((new_w, new_h), Image.Resampling.LANCZOS)
 
-        # 알파 채널 기준으로 투명 영역을 TRANSPARENT_COLOR(1, 2, 3)로 채움
         bg = Image.new("RGBA", resized.size, (1, 2, 3, 255))
         alpha = resized.getchannel("A")
         mask = alpha.point(lambda a: 255 if a >= 128 else 0)
